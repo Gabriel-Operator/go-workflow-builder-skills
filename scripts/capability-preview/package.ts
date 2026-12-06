@@ -144,9 +144,10 @@ export function renderCapabilityTemplate(template: string, values: Record<string
 export function validateCapabilityPackage(files: Record<string, string>, options: { studio?: true } = {}): CompiledCapabilityPackage {
   const entries = Object.entries(files).sort(([a], [b]) => a.localeCompare(b));
   if (entries.length > CAPABILITY_PACKAGE_LIMITS.files || entries.reduce((sum, [, text]) => sum + Buffer.byteLength(text), 0) > CAPABILITY_PACKAGE_LIMITS.totalBytes) fail('package size exceeded');
-  for (const [name, text] of entries) if (!/^(SKILL\.md|references\/[A-Za-z0-9_-]+\.md|(?:assets|fixtures)\/[A-Za-z0-9_.-]+\.json)$/.test(name) || Buffer.byteLength(text) > CAPABILITY_PACKAGE_LIMITS.fileBytes) fail('unsafe package file');
+  for (const [name, text] of entries) if (!/^(SKILL\.md|references\/[A-Za-z0-9_-]+\.md|(?:assets|fixtures|evals\/fixtures)\/[A-Za-z0-9_.-]+\.json)$/.test(name) || Buffer.byteLength(text) > CAPABILITY_PACKAGE_LIMITS.fileBytes) fail('unsafe package file');
   if (!files['SKILL.md']?.trim() || !files['references/PROMPT.md']?.trim()) fail('missing skill instructions');
   const used = new Set(['SKILL.md', 'references/PROMPT.md']);
+  // `directory` is a pattern: fixtures live in evals/fixtures, and a package published before that still keeps them in fixtures.
   const read = (path: string, directory = 'assets'): any => {
     if (typeof path !== 'string' || !new RegExp(`^${directory}/[a-z0-9_.-]+\\.json$`).test(path) || !own(files, path)) fail('missing or unsafe dependency');
     used.add(path);
@@ -588,7 +589,7 @@ export function validateCapabilityPackage(files: Record<string, string>, options
     }
   }
   for (const path of manifest.fixtures) {
-    const fixture = read(path, 'fixtures'); object(fixture, 'fixture'); keys(fixture, ['operation', 'input', 'output'], 'fixture');
+    const fixture = read(path, '(?:evals/)?fixtures'); object(fixture, 'fixture'); keys(fixture, ['operation', 'input', 'output'], 'fixture');
     const operation = operations[fixture.operation];
     if (!operation || !operation.input(fixture.input) || !operation.output(fixture.output)) fail('fixture schema mismatch');
   }

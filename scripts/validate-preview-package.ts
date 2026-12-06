@@ -13,7 +13,7 @@ export function validateLocalPreviewPackage(repo: string, reference: unknown): s
     const stat = lstatSync(target);
     if (stat.isSymbolicLink()) throw new Error('Package symlinks are forbidden');
     if (stat.isDirectory()) {
-      if (relative && !['assets', 'references', 'fixtures'].includes(relative)) throw new Error('Invalid package directory');
+      if (relative && !['assets', 'references', 'fixtures', 'evals', 'evals/fixtures'].includes(relative)) throw new Error('Invalid package directory');
       const names = readdirSync(target);
       if (names.length > 96) throw new Error('Package file count exceeded');
       for (const name of names) walk(relative ? `${relative}/${name}` : name);
