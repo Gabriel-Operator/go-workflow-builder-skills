@@ -15,6 +15,9 @@ metadata:
 ---
 
 # Workflow Builder
+
+This skill authors operator `assets/workflow.json` actions. For modular native Studio playbooks, load `persona-team-manager` (Gateway topic `modular-steps`) and its `references/modular-steps.md`; that root playbook.json composes step folders. Keep these profiles separate rather than adding unsupported module or hook fields to operator actions.
+
 ## Persona operating framework
 
 Read [the source-to-outcome contract](references/persona-framework.md) when
@@ -26,6 +29,9 @@ runtime state outside portable Git. Discover `persona-framework`,
 `persona-data-feeds`, `persona-signals`, `persona-playbooks`, `persona-ontology`
 and `persona-roi` through `gabriel_get_skill_instructions`; load the topics
 relevant to the requested work.
+
+When a workflow is a persona playbook, follow the required review feedback,
+run evaluation, diagram, and memory loop in [Persona playbooks](../persona-playbooks/SKILL.md).
 
 
 ## AgentCard payments
@@ -1028,3 +1034,7 @@ Real navigation and transformations require owned work products. An opaque capab
 For a family activity or school-workshop flagship, read [the community activity loop contract](../persona-framework/references/community-activity-loop.md). It covers shared guided state, scoped refreshable feeds, opt-in Signals, reviewed team execution and adult-confirmed occurrence ROI.
 
 For a Persona that publishes learning courses and awards adult-verified badges, read [the learning course contract](../chat-app-builder/references/learning-courses.md). A course workflow names its Canvas tasks in `chatApp.learning.course.tasks` (brief, script, quiz, optional film, narration and frames, and the approve and publish gates) and the platform reads them from there; no task, command or tab name is built in.
+
+## Reusable skills and runnable playbooks
+
+Follow [the shared Skills library contract](../persona-team-manager/references/skills-library.md). Import packages into the library, then attach exact revisions to a coordinator, playbook or step. Create a runnable playbook explicitly. Purpose tags overlap; classification does not grant capabilities or approvals. New structured native playbooks use complete modular Steps; existing execution profiles retain their own contracts. Use the same authenticated preview/commit operations across Studio, Coach, API and MCP.

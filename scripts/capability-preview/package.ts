@@ -3,7 +3,7 @@ import Ajv, { type ValidateFunction } from 'ajv';
 import { validatePreviewPackage, type PreviewPackage } from '../workflow-git/workflow-preview-package';
 import { FIXED_CAPABILITY_CONTRACTS, IMAGE_EVIDENCE_INPUT, DOCUMENT_UPLOAD_INPUT, CAMPAIGN_IMAGE_OUTPUT, NORMALIZED_FORM, FORM_ANSWERS } from './deterministic-contracts';
 import { SCRAP_QUOTE, SCRAP_BUYERS_PUBLIC, SCRAP_BUYER_PUBLIC } from './scrap-contracts';
-import { CAPABILITY_BLOCKS, CAPABILITY_HANDLERS, CAPABILITY_CONTINUATION_INPUTS, type ApprovalKind, type CapabilityBinding, type CapabilityJourney, type CapabilityManifest, type CapabilityNode, type CapabilityOperation, type JsonSchema } from './contract';
+import { CAPABILITY_BLOCKS, CAPABILITY_HANDLERS, CAPABILITY_CONTINUATION_INPUTS, studioOnlyCapability, type ApprovalKind, type CapabilityBinding, type CapabilityJourney, type CapabilityManifest, type CapabilityNode, type CapabilityOperation, type JsonSchema } from './contract';
 
 export const CAPABILITY_PACKAGE_LIMITS = { files: 96, fileBytes: 65536, totalBytes: 3145728, nodes: 40, operations: 20 } as const;
 const dangerous = /^(?:html|jsx|css|javascript|script|scripts|code|eval|expression|credentials?|apiKey|providerId|modelId|endpoint|__proto__|prototype|constructor)$/i;
@@ -141,7 +141,7 @@ export function renderCapabilityTemplate(template: string, values: Record<string
   return rendered;
 }
 
-export function validateCapabilityPackage(files: Record<string, string>): CompiledCapabilityPackage {
+export function validateCapabilityPackage(files: Record<string, string>, options: { studio?: true } = {}): CompiledCapabilityPackage {
   const entries = Object.entries(files).sort(([a], [b]) => a.localeCompare(b));
   if (entries.length > CAPABILITY_PACKAGE_LIMITS.files || entries.reduce((sum, [, text]) => sum + Buffer.byteLength(text), 0) > CAPABILITY_PACKAGE_LIMITS.totalBytes) fail('package size exceeded');
   for (const [name, text] of entries) if (!/^(SKILL\.md|references\/[A-Za-z0-9_-]+\.md|(?:assets|fixtures)\/[A-Za-z0-9_.-]+\.json)$/.test(name) || Buffer.byteLength(text) > CAPABILITY_PACKAGE_LIMITS.fileBytes) fail('unsafe package file');
@@ -198,6 +198,7 @@ export function validateCapabilityPackage(files: Record<string, string>): Compil
   for (const operation of manifest.operations) {
     object(operation, 'operation'); keys(operation, ['id', 'handler', 'inputSchema', 'outputSchema', 'template', 'variables', 'groundedValues','recordReferences', 'privateListSource', 'instructionOperation','dataFeedInvocation','communityActivityAction'], 'operation'); id(operation.id);
     if (own(operations, operation.id) || !own(CAPABILITY_HANDLERS, operation.handler)) fail('duplicate operation or unsupported handler');
+    if (studioOnlyCapability(operation.handler) && !options.studio) fail('Studio operations require an authenticated Studio binding');
     if (operation.handler === 'community-activities') {
       if (!['context','discover','refresh','publish','join','check_in','impact','signals','external_context','existing_context'].includes(String(operation.communityActivityAction))) fail('fixed community activity operation required');
     } else if (operation.communityActivityAction !== undefined) fail('community action belongs only to its installed handler');
@@ -243,7 +244,7 @@ export function validateCapabilityPackage(files: Record<string, string>): Compil
       list(operation.variables, 30, 'template variables');
       if (new Set(operation.variables).size !== operation.variables.length || operation.variables.some(key => !/^[a-z][a-zA-Z0-9_]*$/.test(key) || !own(inputDefinition.properties!, key))) fail('invalid template variables');
       renderCapabilityTemplate(files[operation.template], Object.fromEntries(operation.variables.map(key => [key, 'fixture'])), operation.variables);
-    } else if (operation.variables !== undefined || !operation.instructionOperation && ['structured-analysis', 'text-draft', 'campaign-images', 'creative-reference-analysis'].includes(operation.handler)) fail('model operation requires a declarative template');
+    } else if (operation.variables !== undefined || !operation.instructionOperation && ['structured-analysis', 'text-draft', 'campaign-images', 'creative-reference-analysis', 'studio-instruction'].includes(operation.handler)) fail('model operation requires a declarative template');
     if(operation.groundedValues!==undefined){list(operation.groundedValues,20,'grounded values',1);for(const binding of operation.groundedValues){object(binding,'grounded binding');keys(binding,['inputField','outputField','mode'],'grounded binding');const source=capabilityFieldSchema(inputDefinition,binding.inputField),target=capabilityFieldSchema(outputDefinition,binding.outputField);if(!['equal','subset'].includes(binding.mode)||source.type!==target.type||binding.mode==='subset'&&(source.type!=='array'||source.items?.type!==target.items?.type))fail('grounded values need compatible bounded fields');}}
     if (operation.recordReferences !== undefined) {
       const references = operation.recordReferences;
@@ -266,8 +267,29 @@ export function validateCapabilityPackage(files: Record<string, string>): Compil
     operations[operation.id] = { ...operation, inputDefinition, outputDefinition, input: ajv.compile(inputDefinition), output: ajv.compile(outputDefinition) };
   }
   const journey = read(manifest.journey) as CapabilityJourney;
-  object(journey, 'journey'); keys(journey, ['start', 'nodes'], 'journey');
+  object(journey, 'journey'); keys(journey, ['start', 'nodes', 'studioStages'], 'journey');
   list(journey.nodes, CAPABILITY_PACKAGE_LIMITS.nodes, 'nodes', 1);
+  if (journey.studioStages !== undefined) {
+    list(journey.studioStages, CAPABILITY_PACKAGE_LIMITS.nodes, 'Studio stages', 1);
+    const stageIds = new Set<string>();
+    const nodeIds = new Set(journey.nodes.map(node => node?.id));
+    for (const stage of journey.studioStages) {
+      object(stage, 'Studio stage'); keys(stage, ['id', 'label', 'description', 'nodeIds'], 'Studio stage');
+      id(stage.id);
+      label(stage.label);
+      // An optional one-line subtitle shown under the stage in Studio.
+      if (stage.description !== undefined) label(stage.description);
+      if (stageIds.has(stage.id)) fail('duplicate Studio stage');
+      stageIds.add(stage.id);
+      list(stage.nodeIds, CAPABILITY_PACKAGE_LIMITS.nodes, 'Studio stage nodes', 1);
+      for (const nodeId of stage.nodeIds) {
+        id(nodeId);
+        if (!nodeIds.delete(nodeId)) fail('unknown or repeated Studio stage node');
+      }
+    }
+    if (nodeIds.size) fail('Studio stages must cover every journey node');
+    if (!journey.studioStages[0].nodeIds.includes(journey.start)) fail('the first Studio stage must contain the entry node');
+  }
   const nodes = new Map<string, CapabilityNode>();
   for (const node of journey.nodes) {
     object(node, 'node'); keys(node, ['id', 'kind', 'progress', 'blocks', 'actions', 'output', 'operation', 'bindings', 'initial', 'maxVisits'], 'node'); id(node.id);
@@ -300,7 +322,7 @@ export function validateCapabilityPackage(files: Record<string, string>): Compil
     }
     const blockIds = new Set<string>();
     for (const block of node.blocks) {
-      object(block, 'block'); keys(block, ['id', 'kind', 'label', 'labelValues', 'field', 'labels', 'enumLabels', 'optionsField','optionSelectionField','inputPresentation','controlLabels','fieldVisibility'], 'block'); id(block.id); label(block.label);
+      object(block, 'block'); keys(block, ['id', 'kind', 'label', 'labelValues', 'field', 'labels', 'presentation', 'enumLabels', 'optionsField','optionSelectionField','inputPresentation','controlLabels','fieldVisibility'], 'block'); id(block.id); label(block.label);
       if (block.labelValues !== undefined) {
         checkBindings(block.labelValues, stateSchema);
         const placeholders = [...copy[block.label].matchAll(/\{([a-z][a-zA-Z0-9_]*)\}/g)].map(match => match[1]);
@@ -342,6 +364,29 @@ export function validateCapabilityPackage(files: Record<string, string>): Compil
             labels.forEach(label);
           }
         }
+      }
+      if (block.presentation !== undefined) {
+        const presentation = block.presentation;
+        object(presentation, 'result presentation');
+        keys(presentation, ['kind', 'itemsField', 'titleField', 'descriptionField', 'linkField'], 'result presentation');
+        if (presentation.kind !== 'cards' || !block.field || !['record', 'table', 'evidence', 'draft', 'metrics'].includes(block.kind)) fail('unsupported result presentation');
+        const field = capabilityFieldSchema(stateSchema, block.field);
+        let collection = field;
+        if (presentation.itemsField !== undefined) {
+          fieldName(presentation.itemsField);
+          if (field.type !== 'object' || !own(field.properties!, presentation.itemsField)) fail('result cards require a declared collection');
+          collection = field.properties![presentation.itemsField];
+        }
+        const item = collection.items;
+        if (collection.type !== 'array' || item?.type !== 'object') fail('result cards require an array of records');
+        const cardFields = [presentation.titleField, presentation.descriptionField, presentation.linkField];
+        for (const [index, name] of cardFields.entries()) {
+          if (name === undefined && index > 0) continue;
+          fieldName(name);
+          if (!own(item.properties!, name) || item.properties![name].type !== 'string') fail('result card fields must name declared text fields');
+        }
+        const mapped = cardFields.filter(name => name !== undefined);
+        if (new Set(mapped).size !== mapped.length) fail('result card fields must be distinct');
       }
       if (block.fieldVisibility !== undefined) {
         object(block.fieldVisibility, 'field visibility');

@@ -22,7 +22,14 @@ export const CAPABILITY_HANDLERS = {
   'recruiting-discovery': { asynchronous: true, approvals: [] },
   'private-list-records': { asynchronous: true, approvals: [] },
   'community-activities': { asynchronous: true, approvals: [] },
+  'studio-instruction': { asynchronous: true, approvals: [] },
+  'studio-archer-context': { asynchronous: true, approvals: [] },
+  'studio-archer-destination': { asynchronous: true, approvals: [] },
+  'studio-connector-delivery': { asynchronous: true, approvals: ['content_approval'] },
+  'studio-archer-video': { asynchronous: true, approvals: ['content_approval'] },
+  'studio-archer-delivery': { asynchronous: true, approvals: ['content_approval'] },
 } as const;
+export const studioOnlyCapability = (handler: string) => handler.startsWith('studio-');
 export type CapabilityHandler = keyof typeof CAPABILITY_HANDLERS;
 export type ApprovalKind = 'source_permission' | 'generation_confirmation' | 'content_approval' | 'input_confirmation';
 export type CompetitorSearchScope = {
@@ -41,7 +48,7 @@ export type CompetitorReferenceCandidate = {
   publicPermalink: string;
   metrics: CompetitorReferenceMetric[];
   whyRelevant: string;
-  provider: 'google_places' | 'instagram_business_discovery' | 'youtube' | 'meta_ad_library' | 'scrapecreators' | 'apify';
+  provider: 'google_places' | 'instagram_business_discovery' | 'youtube' | 'meta_ad_library' | 'scrapecreators' | 'apify' | 'exa_search';
   observedAt: string;
   attribution: string;
   rightsNotice: string;
@@ -109,6 +116,14 @@ export type CapabilityOperation = {
   instructionOperation?: 'analyze-instagram-brand' | 'prepare-event-brief' | 'build-campaign-image-prompts' | 'analyze-capture' | 'revise-inventory' | 'build-dietary-plan';
 };
 export const CAPABILITY_BLOCKS = ['message', 'notice', 'progress', 'input', 'questionnaire', 'upload', 'document-upload', 'media-selection', 'reference-selection', 'record', 'table', 'evidence', 'permission', 'images', 'draft', 'metrics', 'scrap-quote', 'scrap-buyers', 'downloads', 'login'] as const;
+export type CapabilityResultPresentation = {
+  kind: 'cards';
+  /** Direct property containing the array, or omit for an array-valued block. */
+  itemsField?: string;
+  titleField: string;
+  descriptionField?: string;
+  linkField?: string;
+};
 export type CapabilityBlock = {
   id: string;
   kind: typeof CAPABILITY_BLOCKS[number];
@@ -118,6 +133,7 @@ export type CapabilityBlock = {
   field?: string;
   /** Field-name → canonical copy key; no rendered schema labels in TypeScript. */
   labels?: Record<string, string>;
+  presentation?: CapabilityResultPresentation;
   /** Relative field paths (/* for array items) to copy keys in enum order. */
   enumLabels?: Record<string, string[]>;
   /** Public evidence object containing images; selection never accepts URLs. */
@@ -234,7 +250,9 @@ export type CapabilityManifest = {
   /** Execute registered operations under this command's reviewed local team. */
   teamExecution?: boolean;
 };
-export type CapabilityJourney = { start: string; nodes: CapabilityNode[] };
+/** A stable presentation group over executable nodes in the same pinned graph. */
+export type CapabilityStudioStage = { id: string; label: string; /** Copy key for a one-line subtitle. */ description?: string; nodeIds: string[] };
+export type CapabilityJourney = { start: string; nodes: CapabilityNode[]; studioStages?: CapabilityStudioStage[] };
 export type CapabilityApproval = { kind: ApprovalKind; fields: string[]; fingerprint: string; createdAt: string };
 export type CapabilitySessionState = {
   currentNode: string;
